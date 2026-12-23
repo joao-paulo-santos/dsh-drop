@@ -3,9 +3,15 @@
 A [DeepSeek Harness](https://github.com/deepseek-harness/deepseek-harness) (DSH)
 plugin: install it into a profile alongside your own plugins.
 
-**One menu entry that opens the drop drawer.** The three-dots menu of a
-workspace row in the sidebar gains an "Open drop drawer" entry that opens the
-drawer in a new tab. Nothing else: no settings, no host routes, no state.
+**One menu entry that opens the drop drawer.** The sidebar's account launcher
+menu (the bottom-row menu with Settings, Contact us, and Sign in; it shows as
+three dots when the sidebar is collapsed or signed out) gains an "Open drop
+drawer" entry that opens the drawer in a new tab. Nothing else: no settings, no
+host routes, no state. The row is a native menu row, so it shares the menu's
+keyboard walk and styling.
+
+Requires the harness side to expose the `settings.launcher.menu.item` slot
+(a small patch shipped with this setup's checkout).
 
 ## Drop drawer
 

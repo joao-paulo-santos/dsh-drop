@@ -1,9 +1,10 @@
 /**
  * dsh-drop — tests against a faithful module-loader fake.
  *
- * The entry registers into the shared workspace context menu (the
- * workspace row's three-dots menu), registers its icon, and opens
- * origin + /drop/ in a new tab when selected.
+ * The entry registers into the account launcher's menu item slot
+ * (`settings.launcher.menu.item`, the bottom-row menu with Settings, Contact
+ * us, and Sign in) as a native MenuItemButton, and opens origin + /drop/ in a
+ * new tab when selected, closing the menu with it.
  *
  * Run: node --test test/
  */
@@ -17,12 +18,25 @@ import { readFileSync } from 'node:fs'
 const buildClient = () => {
   const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   const openedUrls = []
-  const contributions = []
-  const iconRegistrations = []
-  const disposers = []
+  const registrations = []
+  const closedMenus = []
+  let lastRow = undefined
 
   const React = {
-    createElement: (t, p, ...k) => ({ type: t, props: p || {}, kids: k.flat(Infinity).filter((x) => x !== null && x !== undefined) }),
+    // React-faithful: positional children land on props.children.
+    createElement: (t, p, ...k) => {
+      const kids = k.flat(Infinity).filter((x) => x !== null && x !== undefined)
+      const props = { ...(p || {}) }
+      if (kids.length > 0) props.children = kids.length === 1 ? kids[0] : kids
+      return { type: t, props, kids }
+    },
+  }
+  // Faithful stand-in for the real MenuItemButton: renders the row element the
+  // factory produced and records the select handler.
+  const MenuItemButton = (props) => {
+    const kids = Array.isArray(props.children) ? props.children : [props.children]
+    lastRow = { onSelect: props.onSelect, icon: props.icon, label: kids.filter((k) => typeof k === 'string').join('') }
+    return { row: 'menuitem-button', props }
   }
 
   let module_ = undefined
@@ -31,7 +45,11 @@ const buildClient = () => {
     location: { origin: 'https://dsh.olympus.internal' },
     open: (url, target) => { openedUrls.push({ url, target }) },
     __ModuleLoader__: {
-      load: ({ factory }) => { module_ = factory((name) => { if (name === 'react') return React; throw new Error('unexpected require ' + name) }) },
+      load: ({ factory }) => { module_ = factory((name) => {
+        if (name === 'react') return React
+        if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { MenuItemButton }
+        throw new Error('unexpected require ' + name)
+      }) },
     },
   }
   // The real loader passes only require — the bundle must shim module itself.
@@ -45,43 +63,45 @@ const buildClient = () => {
   module_.apply({
     slots: {
       inject: (_name, register) => register(),
-      register: (def, entry) => iconRegistrations.push({ def, entry }),
+      register: (def, entry) => registrations.push({ def, entry }),
     },
-    contextMenus: {
-      register: (contribution) => { contributions.push(contribution); return () => {} },
-    },
-    effect: (callback) => { callback(); return () => {} },
   })
 
+  const item = registrations.find((r) => r.def.id === 'dsh-open-drop-drawer')
+  assert.ok(item !== undefined, 'the menu entry is registered')
+
+  // Render the entry once, then render its MenuItemButton node the way React
+  // would: createElement only builds the node, the type call renders it.
+  const node = item.entry({ dismiss: () => closedMenus.push(true) })
+  const rendered = node.type(node.props)
+
   return {
-    contributions,
-    iconRegistrations,
+    registrations,
+    node,
+    rendered,
     openedUrls,
+    closedMenus,
+    lastRow,
   }
 }
 
-test('registers one workspace context-menu contribution and its icon', () => {
+test('registers the entry into the account launcher menu slot', () => {
   const client = buildClient()
-  assert.equal(client.contributions.length, 1)
-  const contribution = client.contributions[0]
-  assert.equal(contribution.target, 'workspace')
-  assert.equal(contribution.id, 'dsh-drop:open-drawer')
-  const icon = client.iconRegistrations.find((r) => r.def.key === 'dsh-drop.drawer')
-  assert.ok(icon !== undefined, 'the drawer icon is registered under its own key')
+  const def = client.registrations.find((r) => r.def.id === 'dsh-open-drop-drawer')?.def
+  assert.ok(def !== undefined)
+  assert.equal(def.name, 'settings.launcher.menu.item')
+  assert.equal(def.order, 500)
 })
 
-test('resolve returns the menu action with its icon key', () => {
+test('the row is a native MenuItemButton with its icon and label', () => {
   const client = buildClient()
-  const actions = client.contributions[0].resolve({ workspaceId: 'ws-1', displayTitle: 'ws' })
-  assert.equal(actions.length, 1)
-  assert.equal(actions[0].id, 'open-drop-drawer')
-  assert.equal(actions[0].label, 'Open drop drawer')
-  assert.deepEqual(actions[0].icon, { key: 'dsh-drop.drawer' })
+  assert.equal(client.lastRow.label, 'Open drop drawer')
+  assert.ok(client.lastRow.icon !== undefined, 'the drawer icon renders')
 })
 
-test('selecting the action opens origin + /drop/ in a new tab', () => {
+test('selecting the row opens origin + /drop/ in a new tab and closes the menu', () => {
   const client = buildClient()
-  const [action] = client.contributions[0].resolve({ workspaceId: 'ws-1', displayTitle: 'ws' })
-  action.run()
+  client.lastRow.onSelect()
   assert.deepEqual(client.openedUrls, [{ url: 'https://dsh.olympus.internal/drop/', target: '_blank' }])
+  assert.deepEqual(client.closedMenus, [true])
 })
