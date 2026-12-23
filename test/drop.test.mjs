@@ -1,9 +1,9 @@
 /**
  * dsh-drop — tests against a faithful module-loader fake.
  *
- * The entry registers into the sidebar session menu slot, renders only while
- * the menu is open, and opens origin + /drop/ in a new tab on click, closing
- * the menu with it.
+ * The entry registers into the shared workspace context menu (the
+ * workspace row's three-dots menu), registers its icon, and opens
+ * origin + /drop/ in a new tab when selected.
  *
  * Run: node --test test/
  */
@@ -12,25 +12,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const ID = 'session-1b2f0a44-0000-4000-8000-000000000001'
-
 /** Evaluate the client bundle against a fake ModuleLoader + React, capture
- *  the slot component, and expose a render(fresh) harness for it. */
+ *  the registrations, and expose an activation harness for them. */
 const buildClient = () => {
   const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
-  const hookSlots = {}
-  let hookIdx = 0
-  let lastOpenState = true
   const openedUrls = []
-  const setOpenSpy = (value) => { hookSlots.openState = value; lastOpenState = value }
+  const contributions = []
+  const iconRegistrations = []
+  const disposers = []
 
   const React = {
-    useState: (v) => {
-      const i = hookIdx++
-      if (!(i in hookSlots)) hookSlots[i] = typeof v === 'function' ? v() : v
-      return [hookSlots[i], (fn) => { hookSlots[i] = typeof fn === 'function' ? fn(hookSlots[i]) : fn }]
-    },
-    useEffect: (fn) => fn(),
     createElement: (t, p, ...k) => ({ type: t, props: p || {}, kids: k.flat(Infinity).filter((x) => x !== null && x !== undefined) }),
   }
 
@@ -51,64 +42,46 @@ const buildClient = () => {
   }
   assert.ok(module_ !== undefined, 'client factory produced module.exports')
 
-  const registrations = []
   module_.apply({
     slots: {
       inject: (_name, register) => register(),
-      register: (def, entry) => registrations.push({ def, entry }),
+      register: (def, entry) => iconRegistrations.push({ def, entry }),
     },
+    contextMenus: {
+      register: (contribution) => { contributions.push(contribution); return () => {} },
+    },
+    effect: (callback) => { callback(); return () => {} },
   })
-  const item = registrations.find((r) => r.def.id === 'dsh-open-drop-drawer')
-  assert.ok(item !== undefined, 'the menu entry is registered')
-  const component = item.entry
-  assert.ok(typeof component === 'function', 'slot registration captured the entry component')
-
-  const render = () => {
-    hookIdx = 0
-    return component({
-      sessionId: ID,
-      useMenuOpenState: () => [hookSlots.openState !== false, setOpenSpy],
-    })
-  }
 
   return {
-    render,
+    contributions,
+    iconRegistrations,
     openedUrls,
-    setOpen: (value) => { hookSlots.openState = value },
-    openLastValue: () => lastOpenState,
   }
 }
 
-const textOf = (node) => (typeof node === 'string' ? node
-  : node && typeof node === 'object' ? (node.kids || []).map(textOf).join('') : '')
-
-const findButton = (node) => {
-  if (node === null || node === undefined || typeof node !== 'object') return undefined
-  if (node.type === 'button') return node
-  for (const kid of node.kids || []) {
-    const hit = findButton(kid)
-    if (hit !== undefined) return hit
-  }
-  return undefined
-}
-
-test('menu closed renders nothing', () => {
+test('registers one workspace context-menu contribution and its icon', () => {
   const client = buildClient()
-  client.setOpen(false)
-  assert.equal(client.render(), null)
+  assert.equal(client.contributions.length, 1)
+  const contribution = client.contributions[0]
+  assert.equal(contribution.target, 'workspace')
+  assert.equal(contribution.id, 'dsh-drop:open-drawer')
+  const icon = client.iconRegistrations.find((r) => r.def.key === 'dsh-drop.drawer')
+  assert.ok(icon !== undefined, 'the drawer icon is registered under its own key')
 })
 
-test('menu open renders the entry', () => {
+test('resolve returns the menu action with its icon key', () => {
   const client = buildClient()
-  const button = findButton(client.render())
-  assert.ok(button !== undefined, 'open menu shows the entry')
-  assert.equal(textOf(button), 'Open drop drawer')
+  const actions = client.contributions[0].resolve({ workspaceId: 'ws-1', displayTitle: 'ws' })
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].id, 'open-drop-drawer')
+  assert.equal(actions[0].label, 'Open drop drawer')
+  assert.deepEqual(actions[0].icon, { key: 'dsh-drop.drawer' })
 })
 
-test('click opens origin + /drop/ in a new tab and closes the menu', () => {
+test('selecting the action opens origin + /drop/ in a new tab', () => {
   const client = buildClient()
-  const button = findButton(client.render())
-  button.props.onClick()
+  const [action] = client.contributions[0].resolve({ workspaceId: 'ws-1', displayTitle: 'ws' })
+  action.run()
   assert.deepEqual(client.openedUrls, [{ url: 'https://dsh.olympus.internal/drop/', target: '_blank' }])
-  assert.equal(client.openLastValue(), false, 'the menu closes after the click')
 })

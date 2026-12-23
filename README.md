@@ -3,9 +3,9 @@
 A [DeepSeek Harness](https://github.com/deepseek-harness/deepseek-harness) (DSH)
 plugin: install it into a profile alongside your own plugins.
 
-**One menu entry that opens the drop drawer.** The three-dots menu of a session
-row in the sidebar gains an "Open drop drawer" entry that opens the drawer in a
-new tab. Nothing else: no settings, no host routes, no state.
+**One menu entry that opens the drop drawer.** The three-dots menu of a
+workspace row in the sidebar gains an "Open drop drawer" entry that opens the
+drawer in a new tab. Nothing else: no settings, no host routes, no state.
 
 ## Drop drawer
 
