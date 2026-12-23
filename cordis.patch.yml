@@ -1,0 +1,5 @@
+# dsh-drop: one sidebar session menu entry that opens the drop drawer of
+# the current installation in a new tab.
+- insert:
+    - id: dsh-drop
+      name: dsh-drop
